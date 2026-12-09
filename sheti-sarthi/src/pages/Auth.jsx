@@ -62,6 +62,7 @@ const Auth = ({ onLogin }) => {
       name: userData.name,
       phone: userData.phone || userData.phone_number
     }));
+    navigate('/', { replace: true });
     if (onLogin) onLogin(); else window.location.href = '/';
   };
 
