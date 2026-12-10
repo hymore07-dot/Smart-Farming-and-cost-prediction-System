@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { getWeatherData, getMarketPrices, getMandiStatus, setMandiApiKey } from '../services/api';
 import { Card, CardContent } from '../components/ui/Card';
 import { Cloud, CloudRain, Sun, Moon, Wind, Droplets, TrendingUp, TrendingDown, Thermometer, CloudLightning, MapPin, Truck, AlertTriangle, Phone, LineChart, Download, CheckCircle2, CloudSun, Banknote, Search, Sparkles, RefreshCw, Key, ExternalLink, X } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
+import { AreaChart, Area, BarChart, Bar, ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 
 const formatCurrency = (val) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
@@ -90,15 +90,43 @@ const WeatherMarket = () => {
     };
   };
 
-  const momentumData = [
-    { day: 'Day 1', price: 4520 },
-    { day: 'Day 5', price: 4580 },
-    { day: 'Day 10', price: 4620 },
-    { day: 'Day 15', price: 4710 },
-    { day: 'Day 20', price: 4790 },
-    { day: 'Day 25', price: 4850 },
-    { day: 'Today', price: 4892 },
-  ];
+  // Official MSP (Minimum Support Price) per Quintal for comparison
+  const CROP_MSP = {
+    Soyabean: 4892,
+    Cotton: 7121,
+    Wheat: 2275,
+    Rice: 2300,
+  };
+
+  // Real chart data derived from fetched APMC market records
+  const mandiChartData = React.useMemo(() => {
+    const recs = marketData?.records || [];
+    return recs.map((r) => ({
+      name: (r.market || 'Mandi').replace(/\s*(APMC|Yard|Grain Terminal|Cotton Yard|Mandi)\s*/gi, '').trim() || r.market,
+      fullMarket: r.market,
+      min: Number(r.min) || 0,
+      modal: Number(r.modal) || 0,
+      max: Number(r.max) || 0,
+    }));
+  }, [marketData]);
+
+  const mspValue = CROP_MSP[selectedCrop] || 4892;
+  const modalPrices = mandiChartData.map((d) => d.modal).filter((v) => v > 0);
+  const highestMandi = mandiChartData.reduce((best, cur) => (cur.modal > (best?.modal || 0) ? cur : best), null);
+  const lowestMandi = mandiChartData.reduce((low, cur) => (!low || (cur.modal > 0 && cur.modal < low.modal) ? cur : low), null);
+  const avgModal = modalPrices.length ? Math.round(modalPrices.reduce((a, b) => a + b, 0) / modalPrices.length) : 0;
+  const mspDiffPct = mspValue > 0 && avgModal > 0 ? (((avgModal - mspValue) / mspValue) * 100).toFixed(1) : '0.0';
+
+  // Real 5-day temperature & precipitation chart data from live weather forecast
+  const weatherChartData = React.useMemo(() => {
+    const fc = weather?.forecast || [];
+    return fc.map((d) => ({
+      day: d.day,
+      high: parseFloat(String(d.temp).replace(/[^\d.-]/g, '')) || 0,
+      low: parseFloat(String(d.low).replace(/[^\d.-]/g, '')) || 0,
+      rain: parseFloat(String(d.precip).replace(/[^\d.-]/g, '')) || 0,
+    }));
+  }, [weather]);
 
   useEffect(() => {
     // Set built-in data immediately — zero waiting
@@ -376,6 +404,43 @@ const WeatherMarket = () => {
                 </Card>
               ))}
             </div>
+
+            {/* Real 5-Day Temperature & Precipitation Chart */}
+            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
+              <CardContent className="p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
+                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
+                  </div>
+                  <div className="flex items-center space-x-4 text-[10px] font-bold">
+                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
+                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
+                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
+                  </div>
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
+                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                        formatter={(value, name) => {
+                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
+                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
+                        }}
+                      />
+                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
+                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
+                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
 
@@ -430,6 +495,43 @@ const WeatherMarket = () => {
                 </button>
               ))}
             </div>
+
+            {/* Real 5-Day Temperature & Precipitation Chart */}
+            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
+              <CardContent className="p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
+                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
+                  </div>
+                  <div className="flex items-center space-x-4 text-[10px] font-bold">
+                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
+                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
+                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
+                  </div>
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
+                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                        formatter={(value, name) => {
+                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
+                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
+                        }}
+                      />
+                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
+                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
+                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -522,49 +624,53 @@ const WeatherMarket = () => {
 
             {/* Side Column */}
             <div className="lg:col-span-4 flex flex-col gap-6 h-full">
-              {/* Chart Card */}
+              {/* Real APMC Mandi Price Comparison Chart Card */}
               <Card className="shadow-sm border border-gray-200 bg-white flex-grow flex flex-col">
                 <CardContent className="p-5 flex flex-col h-full">
                   <div className="flex justify-between items-center mb-2">
-                    <h3 className="font-bold text-gray-900 flex items-center"><TrendingUp className="w-4 h-4 mr-2 text-gray-400" /> 30-Day Soyabean Momentum</h3>
-                    <span className="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">▲ +8.2% Trend</span>
+                    <h3 className="font-bold text-gray-900 flex items-center"><TrendingUp className="w-4 h-4 mr-2 text-gray-400" /> {selectedCrop} APMC Rate Spread</h3>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${Number(mspDiffPct) >= 0 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
+                      {Number(mspDiffPct) >= 0 ? `▲ +${mspDiffPct}%` : `▼ ${mspDiffPct}%`} vs MSP
+                    </span>
                   </div>
-                  <p className="text-[10px] text-gray-500 mb-4">Continuous upward momentum heading toward pre-harvest supply squeeze. Official MSP: ₹4,892/Qtl.</p>
+                  <p className="text-[10px] text-gray-500 mb-4">
+                    Live modal rates across {mandiChartData.length} APMCs. Avg: ₹{avgModal.toLocaleString('en-IN')}/Qtl • Official MSP: ₹{mspValue.toLocaleString('en-IN')}/Qtl.
+                  </p>
                   
-                  <div className="h-40 w-full mb-4">
+                  <div className="h-44 w-full mb-4">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={momentumData} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3}/>
-                            <stop offset="95%" stopColor="#22c55e" stopOpacity={0}/>
-                          </linearGradient>
-                        </defs>
-                        <XAxis dataKey="day" hide />
-                        <YAxis domain={['dataMin - 100', 'dataMax + 100']} hide />
+                      <BarChart data={mandiChartData} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                        <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} interval={0} />
+                        <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: '#64748b' }} />
                         <Tooltip 
-                          contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 'bold' }}
-                          itemStyle={{ color: '#166534' }}
-                          formatter={(value) => [`₹${value}`, 'Price']}
+                          contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: 'bold' }}
+                          formatter={(value, name) => [`₹${Number(value).toLocaleString('en-IN')}/Qtl`, name === 'modal' ? 'Modal Rate' : name === 'max' ? 'Max Rate' : 'Min Rate']}
+                          labelFormatter={(label, payload) => payload?.[0]?.payload?.fullMarket || label}
                         />
-                        <Area type="monotone" dataKey="price" stroke="#16a34a" strokeWidth={3} fillOpacity={1} fill="url(#colorPrice)" />
-                      </AreaChart>
+                        <ReferenceLine y={mspValue} stroke="#ea580c" strokeDasharray="4 4" label={{ value: 'MSP', position: 'insideTopRight', fill: '#ea580c', fontSize: 10, fontWeight: 'bold' }} />
+                        <Bar dataKey="modal" fill="#16a34a" radius={[4, 4, 0, 0]} barSize={24} />
+                      </BarChart>
                     </ResponsiveContainer>
                   </div>
                   
                   <div className="flex justify-between text-[10px] font-bold text-gray-400 border-b border-gray-100 pb-3 mb-3">
-                    <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-green-600 mr-1"></span> Modal Price Line</span>
-                    <span className="text-green-700">Bullish Demand Window</span>
+                    <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-green-600 mr-1"></span> Live Modal Price</span>
+                    <span className="text-orange-600">--- Official MSP (₹{mspValue.toLocaleString('en-IN')})</span>
                   </div>
 
                   <div className="space-y-2 mt-auto">
                     <div className="flex items-start">
                       <CheckCircle2 className="w-3 h-3 text-green-600 mr-2 mt-0.5 flex-shrink-0" />
-                      <p className="text-[10px] text-gray-700">Oil mills in Wardha and Nagpur reporting low inventories (under 9 days stock).</p>
+                      <p className="text-[10px] text-gray-700">
+                        Top Rate: <span className="font-bold text-gray-900">{highestMandi?.fullMarket || 'N/A'}</span> at <span className="font-bold text-green-700">₹{(highestMandi?.modal || 0).toLocaleString('en-IN')}/Qtl</span>.
+                      </p>
                     </div>
                     <div className="flex items-start">
-                      <AlertTriangle className="w-3 h-3 text-red-500 mr-2 mt-0.5 flex-shrink-0" />
-                      <p className="text-[10px] text-gray-700"><span className="font-bold text-gray-900">Recommendation:</span> Stagger sales — liquidate 40% stock this week, retain balance for expected peak after Dussehra.</p>
+                      <AlertTriangle className="w-3 h-3 text-orange-500 mr-2 mt-0.5 flex-shrink-0" />
+                      <p className="text-[10px] text-gray-700">
+                        <span className="font-bold text-gray-900">Spread Advantage:</span> +₹{((highestMandi?.modal || 0) - (lowestMandi?.modal || 0)).toLocaleString('en-IN')}/Qtl difference vs {lowestMandi?.name || 'lowest mandi'}.
+                      </p>
                     </div>
                   </div>
                 </CardContent>
@@ -584,6 +690,43 @@ const WeatherMarket = () => {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Real 5-Day Temperature & Precipitation Chart */}
+            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
+              <CardContent className="p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
+                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
+                  </div>
+                  <div className="flex items-center space-x-4 text-[10px] font-bold">
+                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
+                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
+                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
+                  </div>
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
+                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                        formatter={(value, name) => {
+                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
+                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
+                        }}
+                      />
+                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
+                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
+                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
 
@@ -597,6 +740,43 @@ const WeatherMarket = () => {
               <h4 className="font-bold text-gray-900 text-sm">Require Agronomist Assistance on Today's Forecast?</h4>
               <p className="text-[10px] text-gray-500 mt-0.5">Connect with Yavatmal District Krishi Adhikari toll-free or book an on-farm soil test scout.</p>
             </div>
+
+            {/* Real 5-Day Temperature & Precipitation Chart */}
+            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
+              <CardContent className="p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
+                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
+                  </div>
+                  <div className="flex items-center space-x-4 text-[10px] font-bold">
+                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
+                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
+                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
+                  </div>
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
+                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                        formatter={(value, name) => {
+                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
+                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
+                        }}
+                      />
+                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
+                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
+                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
           <div className="flex space-x-3">
             <button className="bg-green-50 text-green-800 px-4 py-2 rounded-lg text-xs font-bold border border-green-200 hover:bg-green-100 transition-colors flex items-center shadow-sm">
@@ -678,6 +858,43 @@ const WeatherMarket = () => {
                 </div>
               </form>
             </div>
+
+            {/* Real 5-Day Temperature & Precipitation Chart */}
+            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
+              <CardContent className="p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
+                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
+                  </div>
+                  <div className="flex items-center space-x-4 text-[10px] font-bold">
+                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
+                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
+                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
+                  </div>
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
+                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                        formatter={(value, name) => {
+                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
+                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
+                        }}
+                      />
+                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
+                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
+                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
 

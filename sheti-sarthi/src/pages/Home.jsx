@@ -1,9 +1,47 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Calculator, Sprout, CloudSun, Calendar, Activity, CheckCircle2, ShieldCheck, Users, Banknote, ArrowRight } from 'lucide-react';
 import { Card, CardContent } from '../components/ui/Card';
+import { predictCropCostAndProfit } from '../services/api';
+
+const formatINR = (val) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val || 0);
 
 const Home = () => {
+  const [heroForecast, setHeroForecast] = useState({
+    crop: 'Soybean (JS 335)',
+    area: 2.0,
+    soil: 'Black Soil',
+    totalCost: 30300,
+    expectedIncome: 81000,
+    profitOrLoss: 50700,
+    roi: 167,
+    marketPrice: 5400,
+  });
+
+  useEffect(() => {
+    let active = true;
+    predictCropCostAndProfit({ crop: 'Soybean', area: 2.0, soil: 'black', season: 'kharif' })
+      .then((res) => {
+        if (!active || !res) return;
+        setHeroForecast({
+          crop: `${res.crop || 'Soybean'} (JS 335)`,
+          area: res.area || 2.0,
+          soil: 'Black Soil',
+          totalCost: Math.round(res.totalCost || 30300),
+          expectedIncome: Math.round(res.expectedIncome || 81000),
+          profitOrLoss: Math.round(res.profitOrLoss || 50700),
+          roi: Math.round(res.roi || 167),
+          marketPrice: Math.round(res.marketPrice || 5400),
+        });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const totalBar = heroForecast.totalCost + heroForecast.expectedIncome;
+  const costPct = totalBar > 0 ? Math.round((heroForecast.totalCost / totalBar) * 100) : 35;
+  const revPct = 100 - costPct;
+
   return (
     <div className="bg-[#f0faeb] min-h-screen">
       {/* Hero Section */}
@@ -48,32 +86,32 @@ const Home = () => {
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div className="border border-gray-100 p-3 rounded-lg bg-gray-50/50">
                 <p className="text-[10px] uppercase text-gray-500 font-bold mb-1">Selected Crop</p>
-                <p className="text-sm font-bold text-gray-900">Soyabean (JS 335)</p>
+                <p className="text-sm font-bold text-gray-900">{heroForecast.crop}</p>
               </div>
               <div className="border border-gray-100 p-3 rounded-lg bg-gray-50/50">
                 <p className="text-[10px] uppercase text-gray-500 font-bold mb-1">Land Parcel</p>
-                <p className="text-sm font-bold text-gray-900">2.0 Acres (Loamy Soil)</p>
+                <p className="text-sm font-bold text-gray-900">{heroForecast.area.toFixed(1)} Acres ({heroForecast.soil})</p>
               </div>
             </div>
 
             <div className="flex justify-between text-xs font-bold text-gray-500 uppercase mb-2">
               <span>Investment vs Revenue Realization</span>
-              <span className="text-green-600">ROI: +171%</span>
+              <span className="text-green-600">ROI: {heroForecast.roi >= 0 ? `+${heroForecast.roi}%` : `${heroForecast.roi}%`}</span>
             </div>
             <div className="w-full h-3 bg-gray-100 rounded-full mb-2 overflow-hidden flex">
-              <div className="bg-orange-400 h-full w-[35%]"></div>
-              <div className="bg-green-500 h-full w-[65%]"></div>
+              <div className="bg-orange-400 h-full transition-all duration-500" style={{ width: `${costPct}%` }}></div>
+              <div className="bg-green-500 h-full transition-all duration-500" style={{ width: `${revPct}%` }}></div>
             </div>
             <div className="flex justify-between text-[10px] font-bold mb-6">
-              <span className="text-gray-500"><span className="inline-block w-2 h-2 rounded-full bg-orange-400 mr-1"></span>Input Cost: ₹38,400</span>
-              <span className="text-gray-500"><span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-1"></span>Gross Yield: ₹81,000</span>
+              <span className="text-gray-500"><span className="inline-block w-2 h-2 rounded-full bg-orange-400 mr-1"></span>Input Cost: {formatINR(heroForecast.totalCost)}</span>
+              <span className="text-gray-500"><span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-1"></span>Gross Yield: {formatINR(heroForecast.expectedIncome)}</span>
             </div>
 
             <div className="bg-[#e6f7e8] rounded-xl p-5 mb-6 border border-green-200 relative overflow-hidden">
               <div className="relative z-10">
                 <p className="text-[10px] font-bold text-green-800 uppercase mb-1">Projected Clean Net Profit</p>
-                <h3 className="text-4xl font-extrabold text-green-700">+₹42,600</h3>
-                <p className="text-xs text-green-700/80 mt-1 font-medium">Assumes mandi price at ₹4,275/Qtl</p>
+                <h3 className="text-4xl font-extrabold text-green-700">{heroForecast.profitOrLoss >= 0 ? `+${formatINR(heroForecast.profitOrLoss)}` : formatINR(heroForecast.profitOrLoss)}</h3>
+                <p className="text-xs text-green-700/80 mt-1 font-medium">Assumes mandi price at {formatINR(heroForecast.marketPrice)}/Qtl</p>
               </div>
               <Sprout className="absolute -right-4 -bottom-4 w-24 h-24 text-green-200/50 rotate-12" />
             </div>
