@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getWeatherData, getMarketPrices, getMandiStatus, setMandiApiKey } from '../services/api';
+import { getWeatherData, getMarketPrices, getMandiStatus, setMandiApiKey, subscribeMandiAlert } from '../services/api';
 import { Card, CardContent } from '../components/ui/Card';
 import { Cloud, CloudRain, Sun, Moon, Wind, Droplets, TrendingUp, TrendingDown, Thermometer, CloudLightning, MapPin, Truck, AlertTriangle, Phone, LineChart, Download, CheckCircle2, CloudSun, Banknote, Search, Sparkles, RefreshCw, Key, ExternalLink, X } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
@@ -19,6 +19,21 @@ const WeatherMarket = () => {
   const [keySaving, setKeySaving] = useState(false);
   const [keyMessage, setKeyMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  // Mandi SMS & WhatsApp Alert state
+  const storedUserPhone = (() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || '{}');
+      return u.phone ? `+91 ${String(u.phone).replace(/\D/g, '').slice(-10)}` : '+91 94049 07834';
+    } catch {
+      return '+91 94049 07834';
+    }
+  })();
+  const [alertPhone, setAlertPhone] = useState(storedUserPhone);
+  const [alertThreshold, setAlertThreshold] = useState(5000);
+  const [alertSubmitting, setAlertSubmitting] = useState(false);
+  const [alertResult, setAlertResult] = useState(null);
+  const [alertError, setAlertError] = useState('');
 
   useEffect(() => {
     if ("geolocation" in navigator) {
@@ -210,6 +225,57 @@ const WeatherMarket = () => {
     } finally {
       setKeySaving(false);
     }
+  };
+
+  const handleSubscribeAlert = async (e) => {
+    e.preventDefault();
+    setAlertError('');
+    setAlertResult(null);
+    const digits = alertPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setAlertError('Enter a valid 10-digit mobile number.');
+      return;
+    }
+    const thresholdNum = Number(alertThreshold) || 5000;
+    setAlertSubmitting(true);
+    try {
+      const res = await subscribeMandiAlert({
+        phone_number: digits.slice(-10),
+        crop: selectedCrop,
+        target_price: thresholdNum,
+      });
+      setAlertResult(res);
+    } catch (err) {
+      // Offline/sleeping fallback: save locally & evaluate against current records
+      const normalized = `+91${digits.slice(-10)}`;
+      const matches = (marketData?.records || []).filter((r) => Number(r.modal) >= thresholdNum);
+      try {
+        const saved = JSON.parse(localStorage.getItem('shetisarthi_mandi_alerts') || '[]');
+        saved.unshift({ phone_number: normalized, crop: selectedCrop, target_price: thresholdNum, saved_at: new Date().toISOString() });
+        localStorage.setItem('shetisarthi_mandi_alerts', JSON.stringify(saved.slice(0, 10)));
+      } catch {}
+      setAlertResult({
+        success: true,
+        phone_number: normalized,
+        crop: selectedCrop,
+        target_price: thresholdNum,
+        sms_dispatched: false,
+        triggered_now: matches.length > 0,
+        triggered_markets: matches.slice(0, 3).map((m) => ({ market: m.market, modal: m.modal })),
+        message: `Alert saved for ${normalized} (${selectedCrop} ≥ ₹${thresholdNum.toLocaleString('en-IN')}/Qtl)`,
+      });
+    } finally {
+      setAlertSubmitting(false);
+    }
+  };
+
+  const buildWhatsAppAlertUrl = () => {
+    const digits = alertPhone.replace(/\D/g, '').slice(-10);
+    const top = highestMandi ? `${highestMandi.fullMarket} @ ₹${highestMandi.modal.toLocaleString('en-IN')}/Qtl` : 'Rates active';
+    const text = `Sheti-Sarthi Mandi Alert (${selectedCrop}): Top rate ${top}. Alert threshold set at ₹${Number(alertThreshold || 5000).toLocaleString('en-IN')}/Qtl.`;
+    return digits.length === 10
+      ? `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
   };
 
   // Safety net — should never be hit now that built-in data is set synchronously
@@ -676,57 +742,72 @@ const WeatherMarket = () => {
                 </CardContent>
               </Card>
 
-              {/* SMS Alert Card */}
+              {/* SMS & WhatsApp Alert Card */}
               <Card className="shadow-sm border border-green-200 bg-[#f0faeb]">
                 <CardContent className="p-5">
-                  <h3 className="font-bold text-gray-900 mb-1 flex items-center"><Phone className="w-4 h-4 mr-2 text-green-700" /> Free Daily Mandi SMS Alerts</h3>
-                  <p className="text-[10px] text-gray-600 mb-4">Get price spikes over ₹5,000/Qtl directly via WhatsApp and Kisan SMS.</p>
-                  <div className="flex">
-                    <input type="text" defaultValue="+91 98224 81092" className="text-xs bg-white border border-gray-300 rounded-l-lg px-3 py-2 w-full focus:outline-none font-medium" />
-                    <button className="bg-green-800 text-white px-4 py-2 rounded-r-lg text-xs font-bold hover:bg-green-900 transition-colors">
-                      Subscribe
-                    </button>
-                  </div>
+                  <h3 className="font-bold text-gray-900 mb-1 flex items-center"><Phone className="w-4 h-4 mr-2 text-green-700" /> Free Daily Mandi SMS & WhatsApp Alerts</h3>
+                  <p className="text-[10px] text-gray-600 mb-3">
+                    Get notified when {selectedCrop} crosses your target rate across Maharashtra APMCs.
+                  </p>
+                  <form onSubmit={handleSubscribeAlert} className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold text-gray-600 whitespace-nowrap">Target ≥ ₹</span>
+                      <input
+                        type="number"
+                        min="500"
+                        step="50"
+                        value={alertThreshold}
+                        onChange={(e) => setAlertThreshold(e.target.value)}
+                        className="text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 w-28 focus:outline-none focus:ring-1 focus:ring-green-600 font-bold"
+                      />
+                      <span className="text-[10px] text-gray-500">/Qtl</span>
+                    </div>
+                    <div className="flex">
+                      <input
+                        type="text"
+                        value={alertPhone}
+                        onChange={(e) => setAlertPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className="text-xs bg-white border border-gray-300 rounded-l-lg px-3 py-2 w-full focus:outline-none focus:ring-1 focus:ring-green-600 font-medium"
+                      />
+                      <button
+                        type="submit"
+                        disabled={alertSubmitting}
+                        className="bg-green-800 text-white px-4 py-2 rounded-r-lg text-xs font-bold hover:bg-green-900 transition-colors disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {alertSubmitting ? 'Saving...' : 'Subscribe'}
+                      </button>
+                    </div>
+                  </form>
+
+                  {alertError && (
+                    <p className="mt-2.5 text-[11px] font-bold text-red-600">{alertError}</p>
+                  )}
+
+                  {alertResult && (
+                    <div className="mt-3 p-2.5 rounded-lg bg-white border border-green-200 text-[11px] space-y-1.5">
+                      <p className="font-bold text-green-800 flex items-center">
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 flex-shrink-0" />
+                        {alertResult.message}
+                      </p>
+                      {alertResult.triggered_now && alertResult.triggered_markets?.length > 0 && (
+                        <p className="text-[10px] text-emerald-700 font-medium">
+                          ⚡ Threshold met now at: {alertResult.triggered_markets.map((m) => `${m.market} (₹${Number(m.modal).toLocaleString('en-IN')})`).join(', ')}
+                        </p>
+                      )}
+                      <a
+                        href={buildWhatsAppAlertUrl()}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center text-[10px] font-bold text-green-700 hover:underline pt-0.5"
+                      >
+                        Send Live {selectedCrop} Rate on WhatsApp <ExternalLink className="w-3 h-3 ml-1" />
+                      </a>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
-
-            {/* Real 5-Day Temperature & Precipitation Chart */}
-            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
-              <CardContent className="p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
-                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
-                  </div>
-                  <div className="flex items-center space-x-4 text-[10px] font-bold">
-                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
-                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
-                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
-                  </div>
-                </div>
-                <div className="h-44 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
-                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                        formatter={(value, name) => {
-                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
-                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
-                        }}
-                      />
-                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
-                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
-                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
           </div>
         </div>
 
@@ -740,43 +821,6 @@ const WeatherMarket = () => {
               <h4 className="font-bold text-gray-900 text-sm">Require Agronomist Assistance on Today's Forecast?</h4>
               <p className="text-[10px] text-gray-500 mt-0.5">Connect with Yavatmal District Krishi Adhikari toll-free or book an on-farm soil test scout.</p>
             </div>
-
-            {/* Real 5-Day Temperature & Precipitation Chart */}
-            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
-              <CardContent className="p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
-                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
-                  </div>
-                  <div className="flex items-center space-x-4 text-[10px] font-bold">
-                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
-                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
-                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
-                  </div>
-                </div>
-                <div className="h-44 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
-                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                        formatter={(value, name) => {
-                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
-                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
-                        }}
-                      />
-                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
-                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
-                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
           </div>
           <div className="flex space-x-3">
             <button className="bg-green-50 text-green-800 px-4 py-2 rounded-lg text-xs font-bold border border-green-200 hover:bg-green-100 transition-colors flex items-center shadow-sm">

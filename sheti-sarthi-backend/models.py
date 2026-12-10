@@ -25,3 +25,13 @@ class Farm(Base):
     irrigation_method = Column(String)
 
     owner = relationship("User", back_populates="farms")
+
+class MandiAlertSubscription(Base):
+    __tablename__ = "mandi_alert_subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    phone_number = Column(String, index=True)
+    crop = Column(String, default="Soyabean")
+    target_price = Column(Float, default=5000.0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(String)

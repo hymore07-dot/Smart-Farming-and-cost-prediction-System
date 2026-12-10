@@ -771,6 +771,120 @@ def get_mandi_status():
     }
 
 
+class MandiAlertRequest(BaseModel):
+    phone_number: str
+    crop: str = "Soyabean"
+    target_price: float = 5000.0
+
+
+@app.post("/api/market/alerts/subscribe")
+def subscribe_mandi_alert(data: MandiAlertRequest, db: Session = Depends(get_db)):
+    import datetime as _dt
+    import re as _re
+    import requests as _req
+
+    digits = _re.sub(r"\D", "", data.phone_number or "")
+    if len(digits) < 10:
+        raise HTTPException(status_code=400, detail="Enter a valid 10-digit mobile number.")
+
+    normalized_phone = "+91" + digits[-10:] if len(digits) >= 10 else digits
+    crop_name = (data.crop or "Soyabean").strip()
+    target = float(data.target_price or 5000.0)
+    now_iso = _dt.datetime.utcnow().isoformat() + "Z"
+
+    existing = (
+        db.query(models.MandiAlertSubscription)
+        .filter(
+            models.MandiAlertSubscription.phone_number == normalized_phone,
+            models.MandiAlertSubscription.crop == crop_name,
+        )
+        .first()
+    )
+    if existing:
+        existing.target_price = target
+        existing.is_active = True
+        existing.created_at = now_iso
+    else:
+        sub = models.MandiAlertSubscription(
+            phone_number=normalized_phone,
+            crop=crop_name,
+            target_price=target,
+            is_active=True,
+            created_at=now_iso,
+        )
+        db.add(sub)
+    db.commit()
+
+    # Evaluate live/current mandi rates for immediate threshold match
+    market_snapshot = mandi_service.fetch_live_mandi_prices(crop_name)
+    records = market_snapshot.get("records", [])
+    triggered_markets = [
+        {"market": r["market"], "modal": r["modal"]}
+        for r in records
+        if float(r.get("modal", 0) or 0) >= target
+    ]
+
+    # Optional real SMS dispatch via Twilio if configured in environment
+    sms_sent = False
+    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID")
+    tw_token = os.environ.get("TWILIO_AUTH_TOKEN")
+    tw_from = os.environ.get("TWILIO_FROM_NUMBER")
+    if tw_sid and tw_token and tw_from:
+        try:
+            top = max(records, key=lambda r: float(r.get("modal", 0) or 0)) if records else None
+            msg_body = (
+                f"Sheti-Sarthi Mandi Alert ({crop_name}): "
+                + (f"Top rate {top['market']} @ Rs.{int(top['modal'])}/Qtl. " if top else "")
+                + f"Alert active for >= Rs.{int(target)}/Qtl."
+            )
+            resp = _req.post(
+                f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json",
+                data={"From": tw_from, "To": normalized_phone, "Body": msg_body},
+                auth=(tw_sid, tw_token),
+                timeout=8,
+            )
+            sms_sent = resp.status_code in (200, 201)
+        except Exception as e_tw:
+            print("[WARN] Twilio SMS dispatch failed:", e_tw)
+
+    return {
+        "success": True,
+        "phone_number": normalized_phone,
+        "crop": crop_name,
+        "target_price": target,
+        "sms_dispatched": sms_sent,
+        "triggered_now": len(triggered_markets) > 0,
+        "triggered_markets": triggered_markets[:3],
+        "message": (
+            f"SMS sent & alert active for {crop_name} >= ₹{int(target):,}/Qtl"
+            if sms_sent
+            else f"Alert saved for {normalized_phone} ({crop_name} >= ₹{int(target):,}/Qtl)"
+        ),
+    }
+
+
+@app.get("/api/market/alerts")
+def list_mandi_alerts(phone: str = "", db: Session = Depends(get_db)):
+    import re as _re
+    q = db.query(models.MandiAlertSubscription).filter(models.MandiAlertSubscription.is_active == True)
+    if phone:
+        digits = _re.sub(r"\D", "", phone)[-10:]
+        q = q.filter(models.MandiAlertSubscription.phone_number.contains(digits))
+    rows = q.order_by(models.MandiAlertSubscription.id.desc()).limit(10).all()
+    return {
+        "subscriptions": [
+            {
+                "id": r.id,
+                "phone_number": r.phone_number,
+                "crop": r.crop,
+                "target_price": r.target_price,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+    }
+
+
 # --- COMPUTER VISION: CROP DISEASE DETECTION ROUTES ---
 
 @app.post("/api/disease/detect")

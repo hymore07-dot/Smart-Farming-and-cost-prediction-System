@@ -170,6 +170,16 @@ export const setMandiApiKey = async (apiKey) => {
 
 export const saveMandiApiKey = setMandiApiKey;
 
+export const subscribeMandiAlert = async ({ phone_number, crop, target_price }) => {
+  const currentBaseUrl = getApiBaseUrl();
+  const response = await axios.post(
+    `${currentBaseUrl}/market/alerts/subscribe`,
+    { phone_number, crop, target_price },
+    { timeout: 8000 }
+  );
+  return response.data;
+};
+
 export const detectDisease = async (imageFile, crop = '') => {
   const currentBaseUrl = getApiBaseUrl();
   try {
