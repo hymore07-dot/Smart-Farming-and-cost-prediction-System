@@ -1,17 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '../components/ui/Card';
-import { Sprout, Phone, Lock, User, LogIn, UserPlus, Server, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Sprout, Phone, Lock, User, LogIn, UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
-import { getApiBaseUrl, setApiBaseUrl } from '../services/api';
+import { getApiBaseUrl } from '../services/api';
 
 const Auth = ({ onLogin }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showConfig, setShowConfig] = useState(false);
-  const [apiUrlInput, setApiUrlInput] = useState(getApiBaseUrl());
-  const [urlMessage, setUrlMessage] = useState('');
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -46,14 +43,6 @@ const Auth = ({ onLogin }) => {
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleSaveApiUrl = (e) => {
-    e.preventDefault();
-    const updated = setApiBaseUrl(apiUrlInput);
-    setApiUrlInput(updated);
-    setUrlMessage('API URL updated successfully!');
-    setTimeout(() => setUrlMessage(''), 3000);
   };
 
   const executeSuccessfulLogin = (userData, token) => {
@@ -322,58 +311,6 @@ const Auth = ({ onLogin }) => {
                 </p>
               </div>
             )}
-
-            {/* Cloud Backend Configuration Drawer */}
-            <div className="mt-5 pt-4 border-t border-gray-100 text-center">
-              <button
-                type="button"
-                onClick={() => setShowConfig(!showConfig)}
-                className="text-[11px] text-gray-500 hover:text-green-700 flex items-center justify-center mx-auto space-x-1 font-mono"
-              >
-                <Server className="w-3 h-3" />
-                <span>⚙️ {showConfig ? 'Hide Cloud API Server' : 'Backend Server Settings'}</span>
-              </button>
-
-              {showConfig && (
-                <div className="mt-3 p-3 bg-gray-50 border border-gray-200 rounded-xl text-left text-xs">
-                  <form onSubmit={handleSaveApiUrl} className="space-y-2">
-                    <label className="block text-[10px] font-bold text-gray-600 uppercase">
-                      Current Backend API Endpoint:
-                    </label>
-                    <input
-                      type="url"
-                      value={apiUrlInput}
-                      onChange={(e) => setApiUrlInput(e.target.value)}
-                      placeholder="https://sheti-sarthi-backend.onrender.com/api"
-                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-gray-300 rounded bg-white"
-                    />
-                    <div className="flex items-center justify-between pt-1">
-                      <button
-                        type="submit"
-                        className="px-3 py-1 bg-green-700 hover:bg-green-800 text-white font-bold rounded text-xs"
-                      >
-                        Save API URL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const def = setApiBaseUrl('');
-                          setApiUrlInput(def);
-                        }}
-                        className="text-gray-500 hover:text-gray-700 text-[10px]"
-                      >
-                        Reset Default
-                      </button>
-                    </div>
-                  </form>
-                  {urlMessage && (
-                    <p className="mt-2 text-green-700 font-bold text-[11px] flex items-center">
-                      <CheckCircle2 className="w-3 h-3 mr-1" /> {urlMessage}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
 
           </CardContent>
         </Card>

@@ -5,7 +5,7 @@ import {
   Activity, Check, ArrowRight, Info, Eye, Sparkles, X, ChevronRight, KeyRound
 } from 'lucide-react';
 import { Card, CardContent } from '../components/ui/Card';
-import { detectDisease, getDiseasePresets, getDiseaseStatus, setGoogleApiKey } from '../services/api';
+import { detectDisease, getDiseasePresets, getDiseaseStatus } from '../services/api';
 
 const DiseaseDetection = () => {
   const [selectedCrop, setSelectedCrop] = useState('All');
@@ -16,10 +16,6 @@ const DiseaseDetection = () => {
   const [activeTab, setActiveTab] = useState('chemical');
   const [presets, setPresets] = useState([]);
   const [engineStatus, setEngineStatus] = useState({ has_google_key: false, active_engine: 'PyTorch MobileNetV2 Local Engine' });
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [inputApiKey, setInputApiKey] = useState('');
-  const [keySaving, setKeySaving] = useState(false);
-  const [keyMessage, setKeyMessage] = useState('');
   const fileInputRef = useRef(null);
   const hasGoogleKey = Boolean(engineStatus?.has_google_key);
 
@@ -39,33 +35,6 @@ const DiseaseDetection = () => {
     };
     fetchData();
   }, []);
-
-  const handleSaveApiKey = async (e) => {
-    e.preventDefault();
-    if (!inputApiKey.trim()) return;
-    setKeySaving(true);
-    setKeyMessage('');
-    try {
-      const res = await setGoogleApiKey(inputApiKey.trim());
-      if (res.success) {
-        setEngineStatus(prev => ({
-          ...prev,
-          has_google_key: true,
-          active_engine: 'Google Gemini 2.0 Flash Vision AI'
-        }));
-        setKeyMessage('Google Gemini API Key successfully saved and activated!');
-        setTimeout(() => {
-          setShowKeyModal(false);
-          setKeyMessage('');
-          setInputApiKey('');
-        }, 1500);
-      }
-    } catch (err) {
-      setKeyMessage('Error saving API Key. Please verify and try again.');
-    } finally {
-      setKeySaving(false);
-    }
-  };
 
   const handlePresetSelect = async (presetKey, crop, imagePath) => {
     setSelectedImage(imagePath);
@@ -165,14 +134,6 @@ const DiseaseDetection = () => {
               <span className="w-2 h-2 rounded-full bg-green-500 mr-2 animate-pulse"></span>
               ICAR / MPKV Rahuri Verified
             </div>
-
-            <button
-              onClick={() => setShowKeyModal(true)}
-              className="inline-flex items-center space-x-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-lg text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{engineStatus.has_google_key ? 'Google Key Active' : 'Add Google API Key'}</span>
-            </button>
           </div>
         </div>
       </div>
@@ -712,76 +673,6 @@ const DiseaseDetection = () => {
         </div>
 
       </div>
-
-      {/* Google API Key Modal Dialog */}
-      {showKeyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-green-300 relative">
-            <button 
-              onClick={() => setShowKeyModal(false)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 p-1 rounded-lg cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                <KeyRound className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-gray-900">Configure Google API Key</h3>
-                <p className="text-xs text-gray-500">Gemini 2.0 Flash Multimodal Vision Scanner</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-gray-600 leading-relaxed mb-4">
-              Connect your Google Gemini API key to unlock cloud multimodal leaf pathology reasoning for Maharashtra crops. If left unconfigured, Sheti-Sarthi runs on the native offline PyTorch MobileNetV2 25-class tensor core.
-            </p>
-
-            <form onSubmit={handleSaveApiKey} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-gray-700 mb-1.5">
-                  Google Gemini API Key
-                </label>
-                <input
-                  type="password"
-                  value={inputApiKey}
-                  onChange={(e) => setInputApiKey(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500 text-xs font-mono"
-                  required
-                />
-                <p className="text-[10px] text-gray-500 mt-1">
-                  Get a free key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-green-700 font-bold underline">Google AI Studio</a>.
-                </p>
-              </div>
-
-              {keyMessage && (
-                <div className={`p-2.5 rounded-lg text-xs font-bold ${keyMessage.includes('Error') ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-800 border border-green-200'}`}>
-                  {keyMessage}
-                </div>
-              )}
-
-              <div className="flex justify-end space-x-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowKeyModal(false)}
-                  className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={keySaving}
-                  className="px-5 py-2 rounded-xl bg-green-700 hover:bg-green-800 text-white text-xs font-bold shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  {keySaving ? 'Saving...' : 'Save & Activate'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Laser Scanning Animation CSS */}
       <style>{`

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getWeatherData, getMarketPrices, getMandiStatus, setMandiApiKey, subscribeMandiAlert } from '../services/api';
+import { getWeatherData, getMarketPrices, getMandiStatus, subscribeMandiAlert } from '../services/api';
 import { Card, CardContent } from '../components/ui/Card';
 import { Cloud, CloudRain, Sun, Moon, Wind, Droplets, TrendingUp, TrendingDown, Thermometer, CloudLightning, MapPin, Truck, AlertTriangle, Phone, LineChart, Download, CheckCircle2, CloudSun, Banknote, Search, Sparkles, RefreshCw, Key, ExternalLink, X } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
@@ -14,10 +14,6 @@ const WeatherMarket = () => {
   const [loading, setLoading] = useState(true);
   const [coords, setCoords] = useState({ lat: 20.39, lon: 78.13 });
   const [filterLocation, setFilterLocation] = useState('');
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [inputApiKey, setInputApiKey] = useState('');
-  const [keySaving, setKeySaving] = useState(false);
-  const [keyMessage, setKeyMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
   // Mandi SMS & WhatsApp Alert state
@@ -198,32 +194,6 @@ const WeatherMarket = () => {
       console.error(e);
     } finally {
       setRefreshing(false);
-    }
-  };
-
-  const handleSaveApiKey = async (e) => {
-    e.preventDefault();
-    if (!inputApiKey.trim()) return;
-    setKeySaving(true);
-    setKeyMessage('');
-    try {
-      const res = await setMandiApiKey(inputApiKey.trim());
-      if (res.success) {
-        setKeyMessage('Agmarknet API Key activated successfully!');
-        const updated = await getMarketPrices(selectedCrop);
-        if (updated) setMarketData(updated);
-        setTimeout(() => {
-          setShowKeyModal(false);
-          setKeyMessage('');
-          setInputApiKey('');
-        }, 1500);
-      } else {
-        setKeyMessage('Failed to activate key. Check format.');
-      }
-    } catch (err) {
-      setKeyMessage('Error connecting to backend server.');
-    } finally {
-      setKeySaving(false);
     }
   };
 
@@ -524,13 +494,10 @@ const WeatherMarket = () => {
                     Live data.gov.in Agmarknet API Active
                   </span>
                 ) : (
-                  <button
-                    onClick={() => setShowKeyModal(true)}
-                    className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center transition-all cursor-pointer"
-                  >
-                    <Key className="w-3 h-3 mr-1 text-amber-600" />
-                    {marketData.has_gov_key ? 'Agmarknet API Connected' : 'Connect Official data.gov.in API'}
-                  </button>
+                  <span className="bg-green-100 text-green-800 border border-green-300 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-green-600 mr-1.5"></span>
+                    Agmarknet Maharashtra Rates
+                  </span>
                 )}
               </div>
               <p className="text-xs text-gray-500 mt-1 flex items-center gap-1.5">
@@ -831,116 +798,6 @@ const WeatherMarket = () => {
             </button>
           </div>
         </div>
-
-
-        {/* Agmarknet Government API Key Modal */}
-        {showKeyModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-green-700 relative">
-              <button 
-                onClick={() => setShowKeyModal(false)}
-                className="absolute top-4 right-4 text-gray-400 hover:text-gray-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              
-              <div className="flex items-center space-x-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 flex items-center justify-center font-bold">
-                  <Key className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900">Connect Official Agmarknet API</h3>
-                  <p className="text-xs text-gray-500">Live Indian Mandi Wholesale Auctions via data.gov.in</p>
-                </div>
-              </div>
-
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 mb-5 text-xs text-amber-900 leading-relaxed">
-                <p className="font-bold mb-1">How to obtain a free government API key:</p>
-                <ol className="list-decimal pl-4 space-y-1">
-                  <li>Visit <a href="https://data.gov.in" target="_blank" rel="noreferrer" className="text-blue-700 underline font-bold inline-flex items-center">data.gov.in <ExternalLink className="w-3 h-3 ml-0.5" /></a> and register (free).</li>
-                  <li>Go to <strong>My Account</strong> &gt; <strong>API Key</strong>.</li>
-                  <li>Copy and paste your personal API key below.</li>
-                </ol>
-              </div>
-
-              {keyMessage && (
-                <div className={`p-3 rounded-lg text-xs font-bold mb-4 ${keyMessage.includes('success') ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
-                  {keyMessage}
-                </div>
-              )}
-
-              <form onSubmit={handleSaveApiKey} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-                    Government API Key (data.gov.in)
-                  </label>
-                  <input
-                    type="password"
-                    value={inputApiKey}
-                    onChange={(e) => setInputApiKey(e.target.value)}
-                    placeholder="e.g. 579b464db66ec23bdd000001..."
-                    required
-                    className="w-full px-3.5 py-2.5 text-xs font-mono border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex justify-end space-x-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowKeyModal(false)}
-                    className="px-4 py-2 text-xs font-bold text-gray-600 hover:text-gray-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={keySaving}
-                    className="bg-green-800 hover:bg-green-900 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow transition-all active:scale-95 disabled:opacity-50"
-                  >
-                    {keySaving ? 'Activating...' : 'Save & Stream Live Rates'}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Real 5-Day Temperature & Precipitation Chart */}
-            <Card className="mt-4 shadow-sm border border-gray-200 bg-white">
-              <CardContent className="p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-gray-900">5-Day Temperature (°C) & Rainfall (mm) Curve</h4>
-                    <p className="text-[11px] text-gray-500">Live Open-Meteo forecast telemetry for {location}</p>
-                  </div>
-                  <div className="flex items-center space-x-4 text-[10px] font-bold">
-                    <span className="flex items-center text-orange-600"><span className="w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5"></span>Max Temp (°C)</span>
-                    <span className="flex items-center text-emerald-700"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5"></span>Min Temp (°C)</span>
-                    <span className="flex items-center text-blue-600"><span className="w-2.5 h-2.5 rounded-sm bg-blue-400 mr-1.5"></span>Rain (mm)</span>
-                  </div>
-                </div>
-                <div className="h-44 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={weatherChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <YAxis yAxisId="temp" tick={{ fontSize: 11, fill: '#64748b' }} unit="°" />
-                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 11, fill: '#3b82f6' }} unit="mm" hide />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                        formatter={(value, name) => {
-                          if (name === 'rain') return [`${value} mm`, 'Rainfall'];
-                          return [`${value}°C`, name === 'high' ? 'Max Temp' : 'Min Temp'];
-                        }}
-                      />
-                      <Bar yAxisId="rain" dataKey="rain" fill="#60a5fa" radius={[4, 4, 0, 0]} barSize={22} />
-                      <Line yAxisId="temp" type="monotone" dataKey="high" stroke="#f97316" strokeWidth={2.5} dot={{ r: 4 }} />
-                      <Line yAxisId="temp" type="monotone" dataKey="low" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
 
       </div>
     </div>
