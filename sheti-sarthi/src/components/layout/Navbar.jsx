@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Sprout, Menu, X, Phone, User, Bell, Sparkles } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const location = useLocation();
+  const { lang, setLang, t } = useLanguage();
 
   const navLinks = [
-    { name: 'Home', path: '/' },
-    { name: 'Cost & Profit Prediction', path: '/predict' },
-    { name: 'AI Disease Detection', path: '/disease', badge: 'AI VISION' },
-    { name: 'Weather & Mandi', path: '/info' },
+    { name: t('navHome'), path: '/' },
+    { name: t('navPredict'), path: '/predict' },
+    { name: t('navDisease'), path: '/disease', badge: 'AI VISION' },
+    { name: t('navInfo'), path: '/info' },
   ];
 
   const isActive = (path) => location.pathname === path;
@@ -34,7 +36,7 @@ const Navbar = () => {
                   <Sprout className="h-6 w-6 text-green-700" />
                   <span className="text-xl font-extrabold text-green-800 tracking-tight leading-none mt-1">Sheti-Sarthi</span>
                 </div>
-                <span className="text-[9px] font-bold text-green-600 tracking-widest uppercase mt-0.5">Smart Farming Intelligence</span>
+                <span className="text-[9px] font-bold text-green-600 tracking-widest uppercase mt-0.5">{t('tagline')}</span>
               </Link>
             </div>
             
@@ -65,24 +67,24 @@ const Navbar = () => {
             <div className="hidden lg:flex items-center space-x-4">
               {localStorage.getItem('token') ? (
                 <button onClick={() => { localStorage.removeItem('token'); localStorage.removeItem('user'); window.location.href = '/'; }} className="flex items-center text-xs font-bold text-red-600 bg-red-50 px-3 py-1.5 rounded-full border border-red-200 hover:bg-red-100 transition-colors">
-                  Logout
+                  {t('logout')}
                 </button>
               ) : (
                 <Link to="/auth" className="flex items-center text-xs font-bold text-green-700 bg-white px-3 py-1.5 rounded-full shadow-sm border border-green-200 hover:bg-green-50 transition-colors">
                   <User className="w-4 h-4 mr-1" />
-                  Sign In
+                  {t('signIn')}
                 </Link>
               )}
               <div className="bg-white rounded-full p-1 shadow-sm border border-green-100 flex items-center text-xs font-bold text-green-800">
-                <button className="px-3 py-1 bg-green-50 rounded-full text-green-700">English</button>
-                <button className="px-3 py-1 hover:bg-green-50 rounded-full">हिंदी</button>
-                <button className="px-3 py-1 hover:bg-green-50 rounded-full">मराठी</button>
+                <button type="button" onClick={() => setLang('en')} className={`px-3 py-1 rounded-full transition-colors ${lang === 'en' ? 'bg-green-700 text-white' : 'hover:bg-green-50'}`}>English</button>
+                <button type="button" onClick={() => setLang('hi')} className={`px-3 py-1 rounded-full transition-colors ${lang === 'hi' ? 'bg-green-700 text-white' : 'hover:bg-green-50'}`}>हिंदी</button>
+                <button type="button" onClick={() => setLang('mr')} className={`px-3 py-1 rounded-full transition-colors ${lang === 'mr' ? 'bg-green-700 text-white' : 'hover:bg-green-50'}`}>मराठी</button>
               </div>
 
-              <div className="bg-orange-100 text-orange-800 px-3 py-1.5 rounded-full flex items-center text-sm font-bold border border-orange-200 cursor-pointer hover:bg-orange-200 transition-colors">
+              <a href="tel:18001801551" className="bg-orange-100 text-orange-800 px-3 py-1.5 rounded-full flex items-center text-sm font-bold border border-orange-200 cursor-pointer hover:bg-orange-200 transition-colors">
                 <Phone className="w-4 h-4 mr-2" />
                 1800-180-1551
-              </div>
+              </a>
             </div>
 
             {/* Mobile menu button */}

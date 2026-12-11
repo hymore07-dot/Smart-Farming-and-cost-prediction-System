@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { getWeatherData, getMarketPrices, getMandiStatus, subscribeMandiAlert } from '../services/api';
 import { Card, CardContent } from '../components/ui/Card';
 import { Cloud, CloudRain, Sun, Moon, Wind, Droplets, TrendingUp, TrendingDown, Thermometer, CloudLightning, MapPin, Truck, AlertTriangle, Phone, LineChart, Download, CheckCircle2, CloudSun, Banknote, Search, Sparkles, RefreshCw, Key, ExternalLink, X } from 'lucide-react';
@@ -7,6 +8,7 @@ import { AreaChart, Area, BarChart, Bar, ComposedChart, Line, XAxis, YAxis, Tool
 const formatCurrency = (val) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
 const WeatherMarket = () => {
+  const navigate = useNavigate();
   const [weather, setWeather] = useState(null);
   const [marketData, setMarketData] = useState(null);
   const [location, setLocation] = useState('Yavatmal');
@@ -30,6 +32,10 @@ const WeatherMarket = () => {
   const [alertSubmitting, setAlertSubmitting] = useState(false);
   const [alertResult, setAlertResult] = useState(null);
   const [alertError, setAlertError] = useState('');
+  const [showFreightModal, setShowFreightModal] = useState(false);
+  const [freightDist, setFreightDist] = useState(92);
+  const [freightQty, setFreightQty] = useState(20);
+  const [freightRatePerKm, setFreightRatePerKm] = useState(12);
 
   useEffect(() => {
     if ("geolocation" in navigator) {
@@ -273,10 +279,16 @@ const WeatherMarket = () => {
           </div>
           
           <div className="flex space-x-3 mt-4 md:mt-0">
-            <button className="bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-green-800 transition-colors shadow-sm flex items-center">
+            <button
+              onClick={() => document.getElementById('mandi-section')?.scrollIntoView({ behavior: 'smooth' })}
+              className="bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-green-800 transition-colors shadow-sm flex items-center cursor-pointer"
+            >
               <LineChart className="w-4 h-4 mr-2" /> Radar & Mandi
             </button>
-            <button className="bg-white text-gray-800 border border-gray-200 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 transition-colors shadow-sm flex items-center">
+            <button
+              onClick={() => window.print()}
+              className="bg-white text-gray-800 border border-gray-200 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 transition-colors shadow-sm flex items-center cursor-pointer"
+            >
               <Download className="w-4 h-4 mr-2" /> Export Slip (PDF)
             </button>
           </div>
@@ -341,14 +353,29 @@ const WeatherMarket = () => {
                   </div>
                 </div>
 
-                <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
-                  <h4 className="text-[10px] font-bold text-orange-800 uppercase flex items-center mb-1">
-                    <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Field Advisory Notice
-                  </h4>
-                  <p className="text-sm font-medium text-gray-800">
-                    ⚠️ Favorable spray window: Tomorrow morning between 7:00 AM – 11:00 AM before afternoon thunderstorm activity sets in. Complete all systemic pesticide and liquid urea sprays early.
-                  </p>
-                </div>
+                {(() => {
+                  const t = Number(weather.current.temp) || 29;
+                  const hum = Number(weather.current.humidity) || 55;
+                  const windVal = parseFloat(String(weather.current.wind).replace(/[^\d.]/g, '')) || 10;
+                  const rainVal = parseFloat(String(weather.current.rainChance).replace(/[^\d.]/g, '')) || 0;
+                  const nextRain = weatherChartData[1]?.rain || 0;
+                  let advisory = `Favorable spray window: Wind is ${windVal} km/h and humidity ${hum}%. Optimal for foliar nutrients or morning pesticide application (7:00 AM – 11:00 AM).`;
+                  if (rainVal > 1 || nextRain > 2) {
+                    advisory = `Rain alert (${Math.max(rainVal, nextRain)} mm expected): Delay systemic pesticide and foliar urea spraying to prevent wash-off. Ensure field drainage channels are clear.`;
+                  } else if (windVal > 18) {
+                    advisory = `High wind advisory (${windVal} km/h): Avoid fine-mist spraying right now to prevent chemical drift. Wait for calmer early-morning hours.`;
+                  } else if (hum >= 80) {
+                    advisory = `High fungal risk (${hum}% humidity): Monitor lower leaves for rust/blight lesions and avoid overhead irrigation.`;
+                  }
+                  return (
+                    <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
+                      <h4 className="text-[10px] font-bold text-orange-800 uppercase flex items-center mb-1">
+                        <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Live Field Advisory Notice
+                      </h4>
+                      <p className="text-sm font-medium text-gray-800">{advisory}</p>
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
 
@@ -386,22 +413,34 @@ const WeatherMarket = () => {
                        <span className="text-[10px] font-bold text-gray-500">LIVE DOPPLER SCAN</span>
                     </div>
                   </div>
-                <div className="p-4 bg-white flex justify-between">
-                  <div className="w-1/2 pr-2">
-                    <div className="flex justify-between text-[10px] font-bold mb-1">
-                      <span className="text-gray-500">Evapotranspiration</span>
-                      <span className="text-gray-900">3.8 mm/day</span>
+                {(() => {
+                  const t = Number(weather.current.temp) || 29;
+                  const hum = Number(weather.current.humidity) || 55;
+                  const windVal = parseFloat(String(weather.current.wind).replace(/[^\d.]/g, '')) || 10;
+                  const rainVal = parseFloat(String(weather.current.rainChance).replace(/[^\d.]/g, '')) || 0;
+                  const eto = Math.max(1.2, Math.min(8.5, Number((0.14 * t * (1 - hum / 160) + 0.04 * windVal).toFixed(1))));
+                  const etoBarPct = Math.min(100, Math.round((eto / 8.5) * 100));
+                  const wetness = Math.max(10, Math.min(98, Math.round(hum * 0.78 + (rainVal > 0 ? 18 : 0))));
+                  const wetLabel = wetness >= 70 ? 'High' : wetness >= 45 ? 'Medium' : 'Low';
+                  return (
+                    <div className="p-4 bg-white flex justify-between">
+                      <div className="w-1/2 pr-2">
+                        <div className="flex justify-between text-[10px] font-bold mb-1">
+                          <span className="text-gray-500">Evapotranspiration (ET₀)</span>
+                          <span className="text-gray-900">{eto} mm/day</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className="bg-green-500 h-full transition-all" style={{ width: `${etoBarPct}%` }}></div></div>
+                      </div>
+                      <div className="w-1/2 pl-2">
+                        <div className="flex justify-between text-[10px] font-bold mb-1">
+                          <span className="text-gray-500">Leaf Wetness Risk</span>
+                          <span className={wetness >= 70 ? 'text-red-600' : 'text-orange-600'}>{wetLabel} ({wetness}%)</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className={`h-full transition-all ${wetness >= 70 ? 'bg-red-500' : 'bg-orange-500'}`} style={{ width: `${wetness}%` }}></div></div>
+                      </div>
                     </div>
-                    <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className="bg-green-500 h-full w-[40%]"></div></div>
-                  </div>
-                  <div className="w-1/2 pl-2">
-                    <div className="flex justify-between text-[10px] font-bold mb-1">
-                      <span className="text-gray-500">Leaf Wetness Risk</span>
-                      <span className="text-orange-600">Medium (58%)</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className="bg-orange-500 h-full w-[58%]"></div></div>
-                  </div>
-                </div>
+                  );
+                })()}
               </CardContent>
             </Card>
           </div>
@@ -481,7 +520,7 @@ const WeatherMarket = () => {
         </div>
 
         {/* Section 2: Mandi */}
-        <div>
+        <div id="mandi-section">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -650,7 +689,13 @@ const WeatherMarket = () => {
                     <h4 className="text-xs font-bold text-green-900 mb-1">Farmer Logistics Helper Note</h4>
                     <p className="text-[10px] text-green-800/80 leading-relaxed max-w-2xl">{marketData.freight.note}</p>
                   </div>
-                  <button className="ml-auto text-[10px] font-bold text-green-700 underline whitespace-nowrap">Open Freight Calculator</button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFreightModal(true)}
+                    className="ml-auto text-[10px] font-bold text-green-700 underline whitespace-nowrap cursor-pointer hover:text-green-900"
+                  >
+                    Open Freight Calculator
+                  </button>
                 </div>
               </CardContent>
             </Card>
@@ -790,14 +835,73 @@ const WeatherMarket = () => {
             </div>
           </div>
           <div className="flex space-x-3">
-            <button className="bg-green-50 text-green-800 px-4 py-2 rounded-lg text-xs font-bold border border-green-200 hover:bg-green-100 transition-colors flex items-center shadow-sm">
+            <a
+              href="tel:18001801551"
+              className="bg-green-50 text-green-800 px-4 py-2 rounded-lg text-xs font-bold border border-green-200 hover:bg-green-100 transition-colors flex items-center shadow-sm"
+            >
               <Phone className="w-3.5 h-3.5 mr-2" /> Call 1800-180-1551
-            </button>
-            <button className="bg-green-800 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-green-900 transition-colors flex items-center shadow-sm">
+            </a>
+            <button
+              type="button"
+              onClick={() => navigate('/predict')}
+              className="bg-green-800 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-green-900 transition-colors flex items-center shadow-sm cursor-pointer"
+            >
               <Banknote className="w-3.5 h-3.5 mr-2" /> Calculate Net Crop Profit
             </button>
           </div>
         </div>
+
+        {/* Interactive Freight & Net Mandi Profit Calculator Modal */}
+        {showFreightModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-green-200 relative">
+              <button
+                type="button"
+                onClick={() => setShowFreightModal(false)}
+                className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <h3 className="text-lg font-bold text-gray-900 flex items-center mb-1">
+                <Truck className="w-5 h-5 mr-2 text-green-700" /> Mandi Freight Calculator
+              </h3>
+              <p className="text-xs text-gray-500 mb-4">
+                Estimate transport cost vs. net realization for <strong>{selectedCrop}</strong> at {highestMandi?.fullMarket || 'Top APMC'} (₹{(highestMandi?.modal || avgModal).toLocaleString('en-IN')}/Qtl).
+              </p>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Distance to Mandi (km)</label>
+                  <input type="number" min="1" value={freightDist} onChange={(e) => setFreightDist(Number(e.target.value) || 0)} className="w-full px-3 py-2 border border-gray-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Harvest Quantity (Quintals)</label>
+                  <input type="number" min="1" value={freightQty} onChange={(e) => setFreightQty(Number(e.target.value) || 0)} className="w-full px-3 py-2 border border-gray-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Tractor / Tempo Rate (₹/km)</label>
+                  <input type="number" min="1" value={freightRatePerKm} onChange={(e) => setFreightRatePerKm(Number(e.target.value) || 0)} className="w-full px-3 py-2 border border-gray-300 rounded-lg" />
+                </div>
+              </div>
+
+              {(() => {
+                const modalRate = highestMandi?.modal || avgModal || 5000;
+                const transportCost = Math.round(freightDist * freightRatePerKm);
+                const loadingCost = Math.round(freightQty * 25);
+                const gross = Math.round(freightQty * modalRate);
+                const net = gross - transportCost - loadingCost;
+                const perQtlCost = freightQty > 0 ? Math.round((transportCost + loadingCost) / freightQty) : 0;
+                return (
+                  <div className="mt-4 p-4 rounded-xl bg-[#f0faeb] border border-green-200 space-y-1.5 text-xs">
+                    <div className="flex justify-between"><span className="text-gray-600">Gross Sale ({freightQty} Qtl):</span><span className="font-bold text-gray-900">{formatCurrency(gross)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">Freight + Loading (₹{perQtlCost}/Qtl):</span><span className="font-bold text-red-600">- {formatCurrency(transportCost + loadingCost)}</span></div>
+                    <div className="flex justify-between border-t border-green-200 pt-1.5 text-sm"><span className="font-bold text-green-900">Net Mandi Realization:</span><span className="font-black text-green-700">{formatCurrency(net)}</span></div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        )}
 
       </div>
     </div>
