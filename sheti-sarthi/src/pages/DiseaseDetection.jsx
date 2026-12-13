@@ -17,6 +17,11 @@ const DiseaseDetection = () => {
   const [presets, setPresets] = useState([]);
   const [engineStatus, setEngineStatus] = useState({ has_google_key: false, active_engine: 'PyTorch MobileNetV2 Local Engine' });
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
   const hasGoogleKey = Boolean(engineStatus?.has_google_key);
 
   // Load presets and AI engine status on mount
@@ -34,6 +39,11 @@ const DiseaseDetection = () => {
       }
     };
     fetchData();
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
   }, []);
 
   const handlePresetSelect = async (presetKey, crop, imagePath) => {
@@ -56,10 +66,8 @@ const DiseaseDetection = () => {
     }
   };
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
+  const analyzeLeafFile = async (file) => {
     if (!file) return;
-
     setImageFile(file);
     const imageUrl = URL.createObjectURL(file);
     setSelectedImage(imageUrl);
@@ -76,14 +84,74 @@ const DiseaseDetection = () => {
     }
   };
 
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    await analyzeLeafFile(file);
+  };
+
+  const stopLiveCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+    setCameraError('');
+  };
+
+  const openLiveCamera = async () => {
+    setCameraError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      // Fallback to native mobile rear camera input
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 50);
+    } catch (err) {
+      console.warn('getUserMedia unavailable/denied, falling back to native camera input:', err);
+      // Native mobile rear camera capture="environment" fallback
+      if (cameraInputRef.current) {
+        cameraInputRef.current.click();
+      } else {
+        setCameraError('Camera permission denied or unavailable.');
+      }
+    }
+  };
+
+  const captureLivePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const capturedFile = new File([blob], `leaf_capture_${Date.now()}.jpg`, { type: 'image/jpeg' });
+      stopLiveCamera();
+      await analyzeLeafFile(capturedFile);
+    }, 'image/jpeg', 0.92);
+  };
+
   const handleReset = () => {
     setSelectedImage(null);
     setImageFile(null);
     setResult(null);
     setAnalyzing(false);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
   const triggerUploadClick = () => {
@@ -294,24 +362,35 @@ const DiseaseDetection = () => {
                     accept="image/*"
                     className="hidden"
                   />
+                  <input
+                    type="file"
+                    ref={cameraInputRef}
+                    onChange={handleFileUpload}
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                  />
                   
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       onClick={triggerUploadClick}
-                      className="bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center text-xs shadow-md transition-all active:scale-95"
+                      className="bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center text-xs shadow-md transition-all active:scale-95 cursor-pointer"
                     >
                       <UploadCloud className="w-4 h-4 mr-2" />
                       Upload Photo
                     </button>
 
                     <button
-                      onClick={triggerUploadClick}
-                      className="bg-gray-900 hover:bg-black text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center text-xs shadow-md transition-all active:scale-95"
+                      onClick={openLiveCamera}
+                      className="bg-gray-900 hover:bg-black text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center text-xs shadow-md transition-all active:scale-95 cursor-pointer"
                     >
                       <Camera className="w-4 h-4 mr-2 text-green-400" />
                       Take Live Shot
                     </button>
                   </div>
+                  {cameraError && (
+                    <p className="text-[11px] font-bold text-red-600 px-1">{cameraError}</p>
+                  )}
                   <div className="flex justify-between items-center text-[10px] text-gray-500 px-1">
                     <span>Supports JPG, PNG, WebP</span>
                     {selectedImage && (
@@ -673,6 +752,59 @@ const DiseaseDetection = () => {
         </div>
 
       </div>
+
+      {/* Live Camera Viewfinder Modal */}
+      {cameraOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+          <div className="bg-slate-950 rounded-2xl max-w-lg w-full overflow-hidden border border-emerald-500/40 shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <div className="flex items-center space-x-2 text-white text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+                <span>Live Leaf Camera Viewfinder</span>
+              </div>
+              <button
+                type="button"
+                onClick={stopLiveCamera}
+                className="text-gray-400 hover:text-white p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative bg-black aspect-[4/3] w-full flex items-center justify-center">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-6 border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none"></div>
+            </div>
+
+            <div className="p-4 flex items-center justify-between gap-3 bg-slate-900">
+              <button
+                type="button"
+                onClick={() => {
+                  stopLiveCamera();
+                  cameraInputRef.current?.click();
+                }}
+                className="px-3 py-2.5 rounded-xl border border-white/20 text-xs font-bold text-gray-200 hover:bg-white/10 cursor-pointer"
+              >
+                Use Native Camera App
+              </button>
+              <button
+                type="button"
+                onClick={captureLivePhoto}
+                className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center justify-center shadow-lg cursor-pointer"
+              >
+                <Camera className="w-4 h-4 mr-2" />
+                Capture & Scan Leaf
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Laser Scanning Animation CSS */}
       <style>{`
